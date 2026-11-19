@@ -1,0 +1,14 @@
+{
+  "id": "matasmanuelzeballos/svm-baseline",
+  "title": "svm-baseline",
+  "code_file": "svm-baseline.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": ["name-that-llm"],
+  "kernel_sources": [],
+  "model_sources": []
+}
