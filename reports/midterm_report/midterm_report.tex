@@ -1,0 +1,212 @@
+\documentclass{article}
+\usepackage[preprint,nonatbib]{neurips_2024}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx,booktabs,amsmath,url}
+\usepackage{float}
+\usepackage[font=small,skip=4pt]{caption}
+\makeatletter
+\renewcommand{\@noticestring}{ACP Master's project. Midterm progress report.}
+\makeatother
+
+
+\raggedbottom 
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{0pt}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+
+\title{Kaggle Challenge "Name That LLM"\\[2pt]\large Midterm Progress Report}
+\author{Matías Manuel Zeballos\\ACP Master Student\\XXXXXXXXXX 
+\And Helina Mesfin Geresu\\ACP Master Student\\XXXXXXXXXX
+\And Maëli Carcassès\\ACP Master Student\\XXXXXXXXXX}
+\begin{document}
+\maketitle
+\begin{abstract}
+Knowing which language model generated a passage can help trace the source of AI-generated text. Attribution is especially challenging for short responses, where several models may answer the same prompt in similar language and offer few clues to distinguish them. We investigate whether recurring patterns in spelling, punctuation, and phrasing can help identify which of 18 language models wrote a passage. We trained linear support vector machines on an external collection of labeled responses and evaluated them on 2,699 official Name That LLM passages. A classifier using short character sequences achieved 36.67\% balanced accuracy with 27,000 training passages. Doubling the training set raised balanced accuracy to 40.16\%, while doubling the character vocabulary afterward yielded only a small further gain, to 40.23\%. Adding word features to the original classifier also provided no overall improvement. Our submission achieved 37.2\% balanced accuracy on the public leaderboard. Among the changes we tested, additional training examples produced the largest gain. We also compared MPNet and StyleDistance embeddings and started a hierarchical classifier built from the confusions of a flat baseline. We plan to build on these findings by integrating more labeled datasets and evaluating whether an ensemble of six classifiers can better distinguish models that the current system frequently confuses.
+\end{abstract}
+
+\section{Research question and progress since the proposal}
+In the Name That LLM task \cite{competition}, every passage is AI-generated. The question is which model wrote it. A prediction receives credit only for the exact model, even when several candidates belong to the same family. Our proposal outlined a comparison of word features, character features, and a pretrained encoder. At midterm, we have completed the data exploration, which includes a comparison of MPNet and StyleDistance embeddings, trained four configurations of a linear support vector machine (SVM), examined recurring errors, and generated a submission file. We have also started a second approach, a hierarchical classifier that groups similar models according to the confusions of a flat baseline. The pretrained encoders appear at this stage only as embedding extractors for the exploration. Training a pretrained encoder, as outlined in the proposal, is part of the ensemble described in Section~\ref{sec:remaining}. Our SVM experiments address two questions: does adding words help a character model, and does that model benefit more from additional examples or a larger vocabulary? The embedding analysis and the hierarchical approach address a third one: can a representation that limits the influence of the subject expose writing-style structure that helps to separate the models?
+
+We made one change to the proposed evaluation protocol. The external Open Pool \cite{pool} provided enough labeled examples to train all four systems. We therefore used the full official labeled set as a common evaluation set. This measures how well patterns learned from the pool transfer to competition passages. Since we compared configurations on these same examples, the best score is a development result.
+\section{Dataset presentation \& exploration}
+\paragraph{Presentation and remarks.} The Open Pool contains 226,191 rows before filtering. The official labeled set contains 150 passages for each candidate except Claude Fable 5, which has 149. Each row provides the passage, its model label, a passage ID, and a prompt ID. The classifier receives only the passage text. The visible competition test file contains three unlabeled examples and serves as a check on the submission pipeline.
+An approach to counter the fact that we only have access to the \texttt{prompt\_id}s and not the prompts could be to add a \texttt{context} column to the train dataset. For each passage, this column would contain all the other generated texts with the same prompt\_id. Since these texts answer the same question, what they share is mostly the subject, and what differs between them is the writing style.
+
+\paragraph{Prompt coverage.} The 2,699 official passages come from only 150 prompts. 149 prompts received a response from every model and one received 17 responses. The missing response is the one of Claude Fable 5, which has 149 passages. This structure makes it possible to compare different authors answering the same question. It also means that a random passage-level split could place responses to the same question on both sides of a future training and validation split.
+\paragraph{Passage length.} The median official passage contains 101 words, and the observed range is 36--274 words. Gemini 3.8 Flash has the shortest median (84 words), and Claude Opus 5 has the longest (116.5 words). The overlap in Figure~\ref{fig:length} illustrates the ambiguity: a passage of around 100 words is typical of several models. Relative length is therefore one candidate clue among many.
+\begin{figure}[H]
+\centering\includegraphics[width=\linewidth,height=0.3\textheight,keepaspectratio]{figures/length.png}
+\caption{Word counts by generating model, ordered by median. Each box covers the middle half of the observations, and its horizontal line marks the median. Outlier points are hidden.}\label{fig:length}
+\end{figure}
+
+\paragraph{Writing style.} We measured patterns of punctuation, capitalization, vocabulary use, and formatting. Figure~\ref{fig:style} shows lower average punctuation density for the Gemini models than for the GLM models. GPT-5.6 Luna stands out for its use of parentheses. These comparisons motivated preserving punctuation and case. The plotted quantities are descriptive statistics computed on the official passages. The classifiers learn their own features from Open Pool text.
+\begin{figure}[H]
+\centering\includegraphics[width=.78\linewidth,height=0.38\textheight,keepaspectratio]{figures/style.png}
+\caption{Mean stylistic measurements by model. Each column is scaled independently from its smallest to its largest class mean. Colors can be compared down a column. Dash and parenthesis counts measure occurrences per passage and may also reflect passage length.}\label{fig:style}
+\end{figure}
+We also computed the rate of each symbol in the Open Pool texts (Figure~\ref{fig:symbols}). Punctuation is the symbol with the most varied rate across models. The line return rate is zero for every model, so it cannot be used as a clue.
+\begin{figure}[H]
+\centering\includegraphics[width=\linewidth,height=0.28\textheight,keepaspectratio]{figures/symbol_rates_boxplots.png}
+\caption{Distribution of the most present symbols rates in the Open Pool. Left: punctuation rate per model. Right: line return rate per model.}\label{fig:symbols}
+\end{figure}
+
+Apart from the symbol patterns, the core of this challenge is to be able to conceive a model which only learns the writing style, and not the subject of the generated texts.
+In order to do so, we led a small analysis on the writing style and the subjects of the generated texts using embedding models. In a first step, to simplify these visualizations, we grouped the models into families, i.e. \texttt{qwen}, \texttt{claude}, \texttt{gemini}, \texttt{gpt}, \texttt{kimi}, \texttt{glm}.
+
+To visualize these high-dimensional embeddings, we project them onto a plane with PaCMAP (Pairwise Controlled Manifold Approximation Projection) \cite{pacmap}. PaCMAP is a dimensionality-reduction method, in the same family as t-SNE and UMAP, which places each text as a point in two dimensions so that texts with similar embeddings end up close to each other. The axes of the resulting plots have no intrinsic meaning: only the relative proximity between points and the presence of separated groups should be interpreted.
+\begin{itemize}
+  \item \textbf{MPNET.} MPNet \cite{mpnet} is a pretrained Transformer encoder that combines masked language modeling and permuted language modeling, allowing it to capture both token dependencies and full-sentence position information, and it is commonly used to produce sentence embeddings for downstream classification tasks.
+  Using this encoder on the train dataset, we obtained the visualization of Figure~\ref{fig:mpnet} using a PaCMAP projection.
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.28\textheight,keepaspectratio]{figures/mpnet_pacmap_normal.png}
+  \caption{MPNet embeddings of the train dataset, projected with PaCMAP. Left: colored by prompt (subject). Right: colored by model (writing style).}\label{fig:mpnet}
+  \end{figure}
+  On this figure, it is difficult to distinguish any kind of group as all the colours are mixed without any defined pattern.
+
+  A possible approach to cancel out the influence of the subject would be to subtract a mean embedding from each text embedding. Proceeding that way could decrease the influence of the subject on the embeddings and thus focus on the writing style.
+  % TODO: verifier s'il s'agit bien de la moyenne globale (sinon, moyenne des textes ayant le meme prompt_id)
+  Formally, for an embedding $x_i$, we use $\tilde{x}_i = x_i - \frac{1}{N}\sum_{j=1}^{N} x_j$.
+  Doing so, we obtained Figure~\ref{fig:mpnetc}.
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.3\textheight,keepaspectratio]{figures/mpnet_emb_centered_pacmap.png}
+  \caption{Same as Figure~\ref{fig:mpnet}, with the mean embedding subtracted from each embedding (MPNet, centered).}\label{fig:mpnetc}
+  \end{figure}
+  If we focus on the distribution of the writing styles, we can distinguish some groups. For instance, the purple points are mostly located at the top of the PaCMAP projection whereas the pink points are mostly at the bottom of the projection.
+  Nevertheless, the points from different models are still very dispersed and do not let us identify precisely a grouping per family or model.
+  \item \textbf{StyleDistance.} StyleDistance \cite{styledistance} is a style representation model, trained with contrastive learning on synthetic parallel texts that share the same content but differ in specific stylistic features, so that its embeddings capture how a passage is written rather than what it says.
+  Thus, this embedding model is closer to the goal of the challenge in comparison to MPNET.
+  Computing a PaCMAP 2D projection on the StyleDistance embeddings of the train dataset (Figure~\ref{fig:sd}), we can now observe more distinct groups corresponding to the different families.
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.28\textheight,keepaspectratio]{figures/pacmap_sentencestyle_normal.png}
+  \caption{StyleDistance embeddings of the train dataset, projected with PaCMAP. Left: colored by prompt (subject). Right: colored by model (writing style).}\label{fig:sd}
+  \end{figure}
+  Something quite peculiar about this representation is that the train dataset is divided into two scatterplots, which can imply a sort of discontinuity in the different writing styles contained in the dataset. As Figure~\ref{fig:sd_fam} shows, the small isolated group is made almost exclusively of passages from the \texttt{gpt} family, while the \texttt{claude} and \texttt{glm} passages all lie in the large group. The GPT writing style thus seems to differ markedly from the others in this embedding space.
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{figures/pacmap_sentencestyle_normal_2.png}
+  \caption{Same projection as Figure~\ref{fig:sd}, one panel per family. The red points are the passages of the family named above the panel. The family groups are less dispersed than with MPNet, even if most of the groups are still mixed with other ones.}\label{fig:sd_fam}
+  \end{figure}
+  Figure~\ref{fig:sd_fam} shows that the families occupy different regions of the projection. The \texttt{gemini} passages are concentrated in the right part of the large group, the \texttt{claude} and \texttt{glm} passages are spread over it, and the \texttt{qwen} and \texttt{kimi} passages are scattered across both groups. The large group therefore remains a mix of several families, notably \texttt{claude} and \texttt{glm}.
+  
+  Now applying the embedding transformation (subtracting the mean embedding from each embedding), the PaCMAP projection is more 'continuous' (Figure~\ref{fig:sdc}).
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.28\textheight,keepaspectratio]{figures/centered_emb_sentecestyle}
+  \caption{StyleDistance embeddings of the train dataset after centering, projected with PaCMAP. Left: colored by prompt (subject). Right: colored by model (writing style).}\label{fig:sdc}
+  \end{figure}
+  When colored by prompt, the points are thoroughly mixed, which indicates that the layout no longer reflects the subject of the passages, as intended. When colored by model, the two groups of the previous projection are now linked by a narrow bridge of points and form a single continuous shape along a diagonal. The pink points remain at the top-right end, the purple points occupy the upper-middle part, and the green and yellow points the lower-left part. Centering the embeddings thus removes the artificial gap while preserving a gradient of writing styles.
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{figures/centered_emb_sentecestyle_2.png}
+  \caption{Same projection as Figure~\ref{fig:sdc}, one panel per family. The red points are the passages of the family named above the panel.}\label{fig:sdc_fam}
+  \end{figure}
+  Compared with Figure~\ref{fig:sd_fam}, the families in Figure~\ref{fig:sdc_fam} are arranged along a smooth gradient instead of two separated groups. The \texttt{gpt} passages still lie at the top-right end, but they are now connected to the rest of the data. The \texttt{gemini} passages, previously located at the right edge of the large group, now cover its central part and extend along the bridge toward the \texttt{gpt} region. The \texttt{claude} and \texttt{glm} passages remain in the lower-left bulk and overlap strongly, while \texttt{qwen} and \texttt{kimi} are scattered, with some passages at both ends. The overlap between \texttt{claude} and \texttt{glm} is consistent with the confusions between Claude Fable 5 and the GLM models observed with the SVM.
+
+  More precisely, we can try to visualize the repartition of the different models inside their family group.
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{figures/centered_emb_sentecestyle_per_version.png}
+  \caption{Distribution of the models writing styles per family group (centered StyleDistance embeddings). Within each panel, the colors correspond to the different models of the family.}\label{fig:sdc_ver}
+  \end{figure}
+  In Figure~\ref{fig:sdc_ver}, the passages of each family are colored by specific model. Since \texttt{qwen} and \texttt{kimi} each contain a single model, their points share one color. For \texttt{claude} and \texttt{glm}, some versions tend to concentrate in particular zones (for instance, one color forms a visible band at the bottom of the \texttt{claude} cloud and at the lower left of the \texttt{glm} cloud), whereas for \texttt{gemini} and \texttt{gpt} the versions are largely interleaved. The separation between the models of a same family therefore looks only partial in this projection, which is precisely the difficulty that the specialized classifiers of the second approach have to address.
+\end{itemize}
+Thus, this analysis has shown us that the dataset does have some kinds of clusters corresponding more or less to the family groups, even if there is a lot of intersection between these groups. This is why the second approach groups the models according to the confusions of a classifier rather than according to their family (Section~\ref{sec:hier}).
+
+\section{Training procedure}
+\subsection{First approach: 18-classes classifier}
+\paragraph{Filtering and sampling.} We retained Open Pool rows with text and one of the 18 official labels. We excluded rows flagged as close to an official prompt or as regenerated from one. For overlap checks, we collapsed whitespace and ignored case. We removed empty keys, matches to official passages, and every occurrence of a repeated key within the remaining pool. These checks reduce known overlap, although unflagged paraphrases may remain. With random seed 42, we sampled 1,500 passages per model. For the larger set we kept those passages and added 1,500 unused examples per model. This nested design keeps the original training examples in the data-size comparison.
+
+\paragraph{Representation and classifier.} We represented each passage with TF--IDF weights for overlapping sequences of three to five characters. A sequence can span punctuation or a word boundary, so this representation can capture both phrasing and formatting. We preserved original case, required a pattern to occur in at least three training documents, and used logarithmic term-frequency scaling. We fitted the vocabulary and inverse document frequencies on each training sample, then fitted a linear SVM with $C=1$. The combined model added a second TF--IDF vocabulary of up to 40,000 individual words and adjacent word pairs, using the vectorizer's default lowercasing.
+
+\paragraph{Metric.} For each class $k$, recall is the fraction of its passages assigned the correct label. We report balanced accuracy, which gives each of the 18 models equal weight:
+\[
+  \mathrm{BA}=\frac{1}{18}\sum_{k=1}^{18}\frac{\mathrm{TP}_k}{\mathrm{TP}_k+\mathrm{FN}_k}.
+\]
+A constant-label rule scores $1/18\approx5.56\%$ on this evaluation set. This value follows analytically because one class has recall one and the other 17 have recall zero.
+
+\subsubsection{Experimental results and error analysis}
+\begin{table}[H]
+\centering
+\caption{Balanced accuracy on the same 2,699 official passages. Training data come exclusively from the filtered Open Pool. Vocabulary caps are shown in thousands.}\label{tab:exp}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Run & TF--IDF representation & Training passages & Balanced accuracy\\
+\midrule
+A & Character (60k) & 27,000 & 36.67\%\\
+B & Character (60k) + word (40k) & 27,000 & 36.34\%\\
+C & Character (60k) & 54,000 & 40.16\%\\
+D & Character (120k) & 54,000 & 40.23\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What improved performance?} Adding word features at fixed training size (A to B) reduced balanced accuracy by 0.33 percentage points. Increasing training size at fixed feature settings (A to C) gave the largest gain, 3.48 points using the unrounded scores. Doubling the vocabulary cap at fixed training size (C to D) added only 0.07 points. Both vocabularies reached their caps. Under these conditions, additional examples contributed more than additional character patterns.
+
+\paragraph{Which models were difficult?} Run A predicted every label at least once. Recall ranged from 14.7\% for Kimi K3 to 69.3\% for Gemini 3.1 Pro Preview. Of the 149 Claude Fable 5 passages, 31 were assigned to GLM 5.3 and 24 to GLM 5.3 Flash. The reverse confusion was also present: 20 GLM 5.3 passages were assigned to Claude Fable 5. Qwen 3.8 Max illustrates a different issue. The classifier recognized 58.7\% of its passages but also labeled 156 passages from other authors as Qwen. Its precision was consequently only about 36\%. Adding words reduced Fable-to-GLM errors from 55 to 50 while increasing false Qwen predictions from 156 to 165.
+
+\paragraph{Limits of the comparison.} Run D achieved the highest aggregate score, although Kimi recall fell from 18.0\% in C to 15.3\% in D. These are single-sample comparisons with no uncertainty estimates. In particular, a 0.07-point difference provides little basis for preferring one vocabulary size across future samples. Run C achieved 40.16\% balanced accuracy on the labeled evaluation set. On Kaggle’s public leaderboard, our submission achieved 37.2\% balanced accuracy.
+
+\subsection{Second approach: hierarchical classifier}\label{sec:hier}
+During the writing style analysis, we thought about the following classifier system:
+\begin{itemize}
+  \item The embedded texts as well as the symbols rates are used as features for a family classifier.
+  \item Then, depending on the output, we would have a specialized classifier for each family, in order to determine the exact model.
+\end{itemize}
+This approach would reduce the number of possible classes and might simplify the problem, as each classifier has fewer classes to learn.
+This led us to read the article of Silva-Palacios et al.~\cite{hierarchy}, which explains a system similar to the one described.
+Thus, we started to apply the described methodology. 
+
+\textit{No performance of the resulting hierarchical classifier is available yet.}
+
+\begin{itemize}
+  \item \textbf{Train a flat baseline 18-classes classifier.} We trained a logistic regression model with the described features and obtained an accuracy of 0.395.
+  However, the use of this model is to establish a dendrogram based on the classifier's confusions (Figure~\ref{fig:dendro}).
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.3\textheight,keepaspectratio]{figures/dendogram.png}
+  \caption{Dendrogram established using the \texttt{LogisticRegression} model's confusion matrix}\label{fig:dendro}
+  \end{figure}
+  What we observe on this figure is that the models are not grouped per family, except for the Gemini models. This is consistent with the confusions between Claude Fable 5 and the GLM models observed with the SVM.
+  \item \textbf{Determine the clusters.} According to the paper~\cite{hierarchy} in the hierarchical classifier, the nodes of the dendrogram are used to determine the different clusters.
+  For example, if we choose a threshold distance of $t = 0.5$, we would have the following seven clusters:
+  [3 5 3 7 3 2 1 1 1 3 3 4 4 4 4 6 4 4]
+  \begin{quote}\small
+  Cluster3: ['claude-fable-5', 'claude-opus-4-8', 'claude-sonnet-5', 'glm-5.3', 'glm-5.3-flash']\\
+  Cluster5: ['claude-opus-4-6']\\
+  Cluster7: ['claude-opus-5']\\
+  Cluster2: ['gemini-3.1-pro-preview']\\
+  Cluster1: ['gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash']\\
+  Cluster4: ['gpt-5.5', 'gpt-5.6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'kimi-k3', 'qwen3.8-max']\\
+  Cluster6: ['gpt-6-astra']
+  \end{quote}
+  It is interesting to note that if we did a hierarchical classification based on the families, we would also have six clusters. However, the clusters listed here are not at all grouped by family, which in a way, confirms the mix between the different groups observed in the PaCMAP representation.
+  Four of these clusters contain a single model (clusters 2, 5, 6 and 7), so all the errors on these models would come from the first stage. Cluster 4 contains six models from three families, so the second stage still has to separate them.
+  The current question is then how to choose the threshold distance (Figure~\ref{fig:nbclusters}).
+  \begin{figure}[H]
+  \centering\includegraphics[width=\linewidth,height=0.3\textheight,keepaspectratio]{figures/nb_clusters_hierarchical.png}
+  \caption{Evolution of the number of clusters in function of the threshold distance}\label{fig:nbclusters}
+  \end{figure}
+\end{itemize}
+The number of clusters decreases from 18 for $t\approx0.1$ to a single cluster for $t\approx0.73$, but not regularly. Two sharp drops stand out: from 13 to 9 clusters around $t\approx0.3$--$0.35$, and from 6 to 3 clusters around $t\approx0.6$--$0.65$. Between them, the curve decreases slowly, with a plateau at 6 clusters for $t\approx0.56$--$0.6$. This plateau is a natural candidate for the threshold, since a partition that stays stable over a range of distances is less sensitive to the exact value of $t$. It also corresponds to the number of families, although, as seen above, the clusters obtained do not match them. The final choice will have to be validated by the performance of the resulting hierarchical classifier.
+\section{Remaining work}\label{sec:remaining}
+Doubling the training sample produced our largest gain, so we plan to integrate additional labeled datasets covering the 18 candidate authors. We will apply the same label and overlap checks across sources, and we will build validation splits grouped by prompt ID so that responses to the same question never fall on both sides of a split. This is our first priority, since all the later comparisons depend on it.
+
+We will also complete the hierarchical classifier. We will choose the distance threshold by comparing the performance of the resulting hierarchical systems for several values, starting from the plateau at six clusters observed in the dendrogram analysis. The confusion matrix used to build the dendrogram will be computed on predictions for held-out prompts. For each cluster containing several models, we will train a specialized classifier, using the character features of the first approach, the StyleDistance embeddings, and the symbol rates. Since the clusters do not follow the families, we will report the accuracy of the first stage separately from the final accuracy, in order to measure how many errors come from the choice of the cluster. We will also test, with and without it, whether the context column proposed in the dataset presentation improves on the current centering of the embeddings.
+
+To test whether different models capture complementary authorship cues, we plan to adapt the ensemble approach described in the competition notebook~\cite{ensemble}. We will train six passage classifiers: four Qwen-based readers, one Llama reader, and one DeBERTa reader. Each reader will score all 18 possible authors. We will combine their scores using a weighted average, initially assigning the largest weights to the two Qwen3-14B readers and validating that choice on held-out prompts.
+
+For passages where the ensemble gives similar scores to GLM 5.3 and GLM 5.3 Flash, we plan to compare the likelihood each model assigns to the observed tokens, using up to 320 tokens per passage. For other closely related models, we will test whether writing-style cues such as dash and parenthesis use help resolve ambiguous predictions. We will compare the ensemble and the hierarchical classifier with the character SVM, retrained with the same splits, on the same held-out prompts, then add each refinement separately and measure its effect on balanced accuracy and the relevant model-pair errors.
+
+\begin{thebibliography}{7}\small
+\bibitem{competition} Yao Yan, Martyna Plomecka, and Ashley Oldacre. \emph{Name That LLM}. Kaggle competition, 2026. \url{https://www.kaggle.com/competitions/name-that-llm}.
+\bibitem{pool} crtproduction. \emph{Name That LLM Open Pool}. Kaggle dataset. \url{https://www.kaggle.com/datasets/crtproduction/name-that-llm-open-pool}.
+\bibitem{pacmap} Yingfan Wang, Haiyang Huang, Cynthia Rudin, and Yaron Shaposhnik. Understanding how dimension reduction tools work: An empirical approach to deciphering t-SNE, UMAP, TriMap, and PaCMAP for data visualization. \emph{Journal of Machine Learning Research}, 22(201):1--73, 2021. \url{https://jmlr.org/papers/v22/20-1061.html}.
+\bibitem{mpnet} Kaitao Song, Xu Tan, Tao Qin, Jianfeng Lu, and Tie-Yan Liu. MPNet: Masked and permuted pre-training for language understanding. In \emph{Advances in Neural Information Processing Systems 33 (NeurIPS 2020)}, 2020. \url{https://proceedings.neurips.cc/paper/2020/hash/c3a690be93aa602ee2dc0ccab5b7b67e-Abstract.html}.
+\bibitem{styledistance} Ajay Patel, Jiacheng Zhu, Justin Qiu, Zachary Horvitz, Marianna Apidianaki, Kathleen McKeown, and Chris Callison-Burch. StyleDistance: Stronger content-independent style embeddings with synthetic parallel examples. In \emph{Proceedings of NAACL 2025 (Long Papers)}, pages 8662--8685, 2025. \url{https://aclanthology.org/2025.naacl-long.436/}. Model: \url{https://huggingface.co/StyleDistance/styledistance}.
+\bibitem{hierarchy} Daniel Silva-Palacios, C\`esar Ferri, and Mar\'{\i}a Jos\'e Ram\'{\i}rez-Quintana. Probabilistic class hierarchies for multiclass classification. \emph{Journal of Computational Science}, 26:254--263, 2018. \url{https://www.sciencedirect.com/science/article/abs/pii/S1877750317312188}.
+\bibitem{ensemble} areebbb. \emph{Name That LLM competition notebook on fingerprints and sibling specialists}. Kaggle. \url{https://www.kaggle.com/code/areebbb/0-709-fingerprints-sibling-specialis}.
+\end{thebibliography}
+
+\end{document}
