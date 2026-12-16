@@ -16,19 +16,23 @@ MODELS = {
     'mpnet': ('sentence-transformers/all-mpnet-base-v2', [-1]),   # general meaning
     'style': ('AnnaWegmann/Style-Embedding', [-1]),               # trained for writing style
     'roberta': ('FacebookAI/roberta-base', [6, -1]),              # plain encoder: middle + last layer
+    'qwen35': ('Qwen/Qwen3.5-0.8B-Base', [6, 12, 18, -1]),        # decoder LLM (24 layers), several depths
 }
 
 
 @torch.no_grad()
-def embed(texts, name, layers, batch_size=16, max_len=512):
+def embed(texts, name, layers, batch_size=8, max_len=512):
     tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModel.from_pretrained(name).eval()
+    tok.padding_side = 'right'  # causal models: right padding keeps real tokens unaffected by pads
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    model = AutoModel.from_pretrained(name, dtype=torch.float32).eval()
     out = {l: [] for l in layers}
     order = np.argsort([len(t) for t in texts])  # batch similar lengths together: less padding, faster
     for s in range(0, len(texts), batch_size):
         idx = order[s:s + batch_size]
         enc = tok([texts[i] for i in idx], padding=True, truncation=True, max_length=max_len, return_tensors='pt')
-        hs = model(**enc, output_hidden_states=True).hidden_states
+        hs = model(input_ids=enc['input_ids'], attention_mask=enc['attention_mask'], output_hidden_states=True).hidden_states
         mask = enc['attention_mask'].unsqueeze(-1).float()
         for l in layers:  # mean over real tokens (mean pooling)
             out[l].append((idx, ((hs[l] * mask).sum(1) / mask.sum(1)).numpy()))
