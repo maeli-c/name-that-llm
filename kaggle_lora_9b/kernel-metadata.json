@@ -1,0 +1,16 @@
+{
+  "id": "matasmanuelzeballos/qwen-lora-9b",
+  "title": "qwen-lora-9b",
+  "code_file": "qwen-lora-9b.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [],
+  "model_sources": []
+}

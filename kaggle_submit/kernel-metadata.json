@@ -1,0 +1,24 @@
+{
+  "id": "matasmanuelzeballos/name-that-llm-blend",
+  "title": "name-that-llm-blend",
+  "code_file": "name-that-llm-blend.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "matasmanuelzeballos/qwen-offline-a",
+    "matasmanuelzeballos/qwen-offline-b",
+    "matasmanuelzeballos/qwen-lora",
+    "matasmanuelzeballos/qwen-lora-family",
+    "matasmanuelzeballos/qwen-lora-4b",
+    "matasmanuelzeballos/qwen-lora-9b",
+    "matasmanuelzeballos/qwen-embeddings"
+  ],
+  "model_sources": []
+}

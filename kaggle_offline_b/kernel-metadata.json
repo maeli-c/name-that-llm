@@ -1,0 +1,14 @@
+{
+  "id": "matasmanuelzeballos/qwen-offline-b",
+  "title": "qwen-offline-b",
+  "code_file": "qwen-offline-b.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

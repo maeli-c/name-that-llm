@@ -8,10 +8,17 @@ Usage:
     python src/eval_blend.py --sets qwen35_2b_L14 roberta_L6+roberta_L-1 tfidf
 A set is an .npy stem found in data/emb*/ ; join stems with '+' to concatenate them;
 'tfidf' is the word+char TF-IDF logistic regression baseline.
+'p:<stem>' loads saved out-of-fold class probabilities (e.g. p:nbsvm, p:lora_qwen35_2b) instead of features.
+
+--stack also learns the blend: a logistic regression on the log-probabilities of all sets
+(learns how much to trust each source and rescales over/under-confident ones, i.e. temperature).
+It is scored with the same grouped folds; the base sets' C choice still uses those folds, so it is
+slightly optimistic like everything else here.
 """
 import argparse
 import itertools
 import pathlib
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -22,6 +29,7 @@ from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.pipeline import FeatureUnion, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+warnings.filterwarnings('ignore', category=FutureWarning)
 DATA = pathlib.Path('data')
 train = pd.read_csv(DATA / 'train.csv')
 y, groups, n = train['model'].values, train['prompt_id'].values, len(train)
@@ -39,13 +47,16 @@ def oof(model, X):
 
 
 def load(stem):
-    hits = list(DATA.glob(f'emb*/{stem}.npy'))
+    hits = list(DATA.glob(f'**/{stem}.npy'))
     if not hits:
         raise SystemExit(f'No embedding file named {stem}.npy under data/emb*/')
     return np.load(hits[0])[:n]
 
 
 def evaluate(name, Cs):
+    if name.startswith('p:'):
+        P = load(name[2:]).astype(float)
+        return 'saved', P / P.sum(1, keepdims=True)
     if name == 'tfidf':
         model = make_pipeline(
             FeatureUnion([
@@ -69,6 +80,7 @@ def main():
     p.add_argument('--sets', nargs='+', required=True)
     p.add_argument('--C', type=float, nargs='+', default=[0.003, 0.01, 0.03])
     p.add_argument('--no-blends', action='store_true')
+    p.add_argument('--stack', action='store_true', help='learn the blend with a logistic regression on log-probs')
     a = p.parse_args()
     probs = {}
     for name in a.sets:
@@ -80,6 +92,11 @@ def main():
             for combo in itertools.combinations(a.sets, k):
                 s, sd = score(sum(probs[c] for c in combo))
                 print(f'{"blend: " + " | ".join(combo):40s}        {s:.4f} +/- {sd:.4f}')
+    if a.stack and len(a.sets) > 1:
+        Z = np.hstack([np.log(np.clip(probs[k], 1e-6, 1)) for k in a.sets])
+        for C in (0.003, 0.01, 0.03, 0.1):
+            s, sd = score(oof(make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=3000)), Z))
+            print(f'{"stack (C=" + str(C) + "): all sets":40s}        {s:.4f} +/- {sd:.4f}')
 
 
 if __name__ == '__main__':
